@@ -2,20 +2,17 @@ import json
 from typing import List
 from pydantic import BaseModel, Field
 from langchain_core.runnables import RunnableLambda
-from langchain_core.runnables.retry import RunnableRetry
-from langchain.output_parsers import PydanticOutputParser
-from langchain_core.prompts import PromptTemplate
-from src.chains.extractors.base import Base
+from src.chains.extractors.base_extractor import Base
 
 
 class Education(BaseModel):
     city: str | None = Field(description="The city of the education", default=None)
-    school: str | None = Field(description="The school name")
+    school: str | None = Field(description="The school name", default=None)
     country: str | None = Field(
         description="The country of the education", default=None
     )
-    end_date: str | None = Field(description="The end date of the education")
-    start_date: str | None = Field(description="The start date of the education")
+    end_date: str | None = Field(description="The end date of the education", default=None)
+    start_date: str | None = Field(description="The start date of the education", default=None)
     degree_name: str | None = Field(description="The name of the degree", default=None)
     description: str | None = Field(
         description="Additional description of the education", default=None
@@ -43,38 +40,18 @@ class EducationExtractor(Base):
             "education_error": True,
         }
 
-    def get_prompt_template(self):
-        parser = PydanticOutputParser(pydantic_object=EducationExperience)
-
-        format_instructions = parser.get_format_instructions()
-
-        prompt_text = """
-this is a resume
-=====
-{resume_content}
-=====
-you are resume parser.
-extract his education as specified in his resume.
-{format_instructions}
-"""
-        prompt = PromptTemplate(
-            template=prompt_text,
-            input_variables=["resume_content"],
-            partial_variables={"format_instructions": format_instructions},
-        )
-        return prompt | self.llm | parser
-
     def build_chain(self):
-        minprompt = self.get_prompt_template()
+        # Bind the schema directly to the Gemini LLM
+        structured_llm = self.llm.with_structured_output(EducationExperience)
 
-        safe_min = RunnableRetry(
-            bound=minprompt | RunnableLambda(lambda result: result.dict()),
-            max_attempt_number=2,
-        ).with_fallbacks([RunnableLambda(self.get_fallback_value)])
+        # Create a safe parsing chain that extracts clean pydantic dictionaries
+        main_pipeline = RunnableLambda(lambda inputs: {"resume_content": inputs.get("resume_content", "")}) | \
+                        RunnableLambda(lambda inputs: f"Extract the education details from this resume:\n\n{inputs['resume_content']}") | \
+                        structured_llm | \
+                        RunnableLambda(lambda result: result.dict())
 
-        formatted_chain = safe_min
-
-        return formatted_chain
+        # Fallback layer in case anything else misses
+        return main_pipeline.with_fallbacks([RunnableLambda(self.get_fallback_value)])
 
     def get_chain(self):
         if self.chain is None:

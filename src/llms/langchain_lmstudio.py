@@ -1,8 +1,8 @@
 from typing import Any, List, Mapping, Optional
 import requests
 import json
-from langchain.callbacks.manager import CallbackManagerForLLMRun
-from langchain.llms.base import LLM
+from langchain_core.callbacks.manager import CallbackManagerForLLMRun
+from langchain_core.language_models.llms import LLM
 
 # Change the Url according to the Server
 URL = "http://localhost:1234/v1/chat/completions"
